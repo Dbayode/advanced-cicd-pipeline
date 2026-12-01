@@ -1,0 +1,108 @@
+
+name: Advanced CI-CD Pipeline
+
+on:
+  push:
+    branches: [main]
+
+  pull_request:
+    branches: [main]
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+
+  test:
+    name: Application Testing
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Run Tests
+        run: npm test
+
+  security:
+    name: Security Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Audit Dependencies
+        run: npm audit --audit-level=high
+
+  build:
+    name: Build Application
+    runs-on: ubuntu-latest
+
+    needs: [test, security]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Build Application
+        run: npm run build
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: application-build
+          path: dist/application.tar.gz
+          retention-days: 7
+
+  deploy-staging:
+    name: Staging Deployment Simulation
+    runs-on: ubuntu-latest
+
+    needs: build
+
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Download Build Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: application-build
+
+      - name: Extract Application
+        run: tar -xzf application.tar.gz
+
+      - name: Install Production Dependencies
+        run: npm ci --omit=dev
+
+      - name: Start Application and Smoke Test
+        run: |
+          npm start > app.log 2>&1 &
+          curl --fail --retry 10 \
+            --retry-connrefused \
+            --retry-delay 2 \
+            http://localhost:3000/health
